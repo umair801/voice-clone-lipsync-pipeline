@@ -1,4 +1,4 @@
-# AI Avatar Video Pipeline
+# Voice-Clone Lipsync Pipeline
 
 Voice-clone + lipsync content automation. Takes a creator's own recorded
 read, corrects its delivery through a voice-clone conversion, and fuses

@@ -1,5 +1,5 @@
 """
-FastAPI application entrypoint for the AI Avatar Video Pipeline.
+FastAPI application entrypoint for the Voice-Clone Lipsync Pipeline.
 
 Run locally:
     uvicorn main:app --reload --port 8000
@@ -29,14 +29,14 @@ logger = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scheduler = start_scheduler()
-    logger.info("AI Avatar Video Pipeline API starting up")
+    logger.info("Voice-Clone Lipsync Pipeline API starting up")
     yield
     scheduler.shutdown(wait=False)
-    logger.info("AI Avatar Video Pipeline API shutting down")
+    logger.info("Voice-Clone Lipsync Pipeline API shutting down")
 
 
 app = FastAPI(
-    title="AI Avatar Video Pipeline",
+    title="Voice-Clone Lipsync Pipeline",
     description="Voice-clone + lipsync content automation pipeline",
     version="0.1.0",
     lifespan=lifespan,

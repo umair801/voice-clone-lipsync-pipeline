@@ -1,5 +1,5 @@
 """
-Centralized settings for the AI Avatar Video Pipeline.
+Centralized settings for the Voice-Clone Lipsync Pipeline.
 
 Loads from environment variables / .env via pydantic-settings so no API
 keys are ever hardcoded in source.
@@ -70,6 +70,27 @@ class Settings(BaseSettings):
     # https://lipsync.datawebify.com) - localhost only works for Umair's
     # own local testing in Stripe test mode.
     public_base_url: str = "http://localhost:8000"
+
+    # Long-form video + brief alignment (Phase 3 extension)
+    # Whisper transcription (Groq, OpenAI-compatible endpoint) used by the
+    # brief-alignment gate. None = the gate reports "skipped" rather than
+    # passing silently.
+    groq_api_key: str | None = None
+    groq_whisper_model: str = "whisper-large-v3"
+    # Per-segment cap for long-form jobs. 20s matches the Sync Labs free
+    # tier; raise it to your plan's real per-generation limit.
+    longform_max_segment_seconds: float = 20.0
+    longform_min_segment_seconds: float = 3.0
+    # Brief-alignment thresholds (word error rate / script coverage).
+    alignment_max_wer: float = 0.25
+    alignment_min_coverage: float = 0.85
+    # Cross-segment consistency tolerances.
+    consistency_max_loudness_spread_lu: float = 3.0
+    consistency_max_fps_delta: float = 0.5
+
+    # LLM used by the creative brief agent
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-sonnet-5-5"
 
     # Reject an upload once its body exceeds this many bytes, checked
     # while streaming to disk (not just Content-Length, which a client
