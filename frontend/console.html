@@ -4,35 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
 <title>Operations Console | Voice-Clone Lipsync Pipeline</title>
+<link rel="preload" href="fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="console.css">
 </head>
 <body>
-<header class="top">
-  <div>
-    <h1>Operations Console</h1>
-    <p class="sub">Briefs, long-form video, forecasting and human approvals in one place. Every output waits for a person before it counts.</p>
+<header class="hero">
+  <div class="hero-in">
+    <div class="top">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 40 40" width="44" height="44" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#5a49f5"/>
+          <rect x="9" y="17" width="4" height="6" rx="2" fill="#fff"/>
+          <rect x="16" y="11" width="4" height="18" rx="2" fill="#fff"/>
+          <rect x="23" y="14" width="4" height="12" rx="2" fill="#fff"/>
+          <rect x="30" y="18" width="3" height="4" rx="1.5" fill="#3ddbb0"/>
+        </svg>
+        <div>
+          <h1>Operations Console</h1>
+          <p class="sub">Briefs, video, forecasts and approvals in one place. Nothing counts as done until a person approves it.</p>
+        </div>
+      </div>
+      <form id="keyForm" class="keybox">
+        <label for="apiKey">API key</label>
+        <input type="password" id="apiKey" autocomplete="off" placeholder="X-API-Key">
+        <button type="submit" class="small">Connect</button>
+      </form>
+    </div>
+    <nav id="tabs" class="tabs" role="tablist">
+      <button class="tab" data-tab="briefs" role="tab">Briefs</button>
+      <button class="tab" data-tab="video" role="tab">Long-form video</button>
+      <button class="tab" data-tab="forecast" role="tab">Forecasting</button>
+      <button class="tab" data-tab="approvals" role="tab">Approvals <span id="pendingBadge" class="count" hidden>0</span></button>
+      <button class="tab" data-tab="roi" role="tab">ROI</button>
+      <button class="tab" data-tab="setup" role="tab">Setup</button>
+    </nav>
   </div>
-  <form id="keyForm" class="keybox">
-    <label for="apiKey">API key</label>
-    <input type="password" id="apiKey" autocomplete="off" placeholder="X-API-Key">
-    <button type="submit" class="small">Connect</button>
-  </form>
 </header>
 
-<nav id="tabs" class="tabs" role="tablist">
-  <button class="tab" data-tab="briefs" role="tab">Briefs</button>
-  <button class="tab" data-tab="video" role="tab">Long-form video</button>
-  <button class="tab" data-tab="forecast" role="tab">Forecasting</button>
-  <button class="tab" data-tab="approvals" role="tab">Approvals <span id="pendingBadge" class="count" hidden>0</span></button>
-  <button class="tab" data-tab="roi" role="tab">ROI</button>
-  <button class="tab" data-tab="setup" role="tab">Setup</button>
-</nav>
-
-<div id="banner" class="banner" hidden></div>
-<main id="view"></main>
-
-<p class="footer">Built by <a href="https://datawebify.com" target="_blank" rel="noopener">Datawebify</a></p>
+<div class="page">
+  <div id="banner" class="banner" hidden></div>
+  <main id="view"></main>
+  <p class="footer">Built by <a href="https://datawebify.com" target="_blank" rel="noopener">Datawebify</a></p>
+</div>
 <script src="console.js"></script>
 </body>
 </html>

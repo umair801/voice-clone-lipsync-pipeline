@@ -109,9 +109,16 @@ async function runsPanel(work, title, view) {
   const mine = data.runs.filter((r) => work in r.steps);
   view.poll(mine.some((r) => ['queued', 'running'].includes(r.status)));
   const panel = h('div', { class: 'panel' }, h('h2', {}, title));
-  if (!mine.length) panel.append(h('div', { class: 'na' }, 'No runs yet.'));
+  if (!mine.length) panel.append(h('div', { class: 'na' }, 'No runs yet. Start one above.'));
   for (const r of mine) panel.append(runCard(r, work));
   return panel;
+}
+
+const RAIL = { brief: 'Brief agent', brief_review: 'Your approval', video: 'Video agent', video_review: 'Your approval', forecast: 'Forecast agent', forecast_review: 'Your approval' };
+// One station per step. Agents are circles, human approvals are squares, so you can see who has the work.
+function rail(steps) {
+  return h('div', { class: 'rail' }, Object.entries(steps).map(([k, v]) => h('div', { class: `station ${k.endsWith('_review') ? 'gate' : 'agent'} s-${v}` },
+    h('span', { class: 'node', 'aria-hidden': 'true' }), h('span', { class: 'st-label' }, RAIL[k] || k), h('span', { class: 'st-state' }, String(v).replace(/_/g, ' ')))));
 }
 
 function runCard(r, work) {
@@ -129,7 +136,7 @@ function runCard(r, work) {
     h('div', { class: 'row' }, h('strong', {}, 'Run ' + short(r.run_id)), badge(r.status), r.synthetic ? h('span', { class: 'badge synthetic' }, 'synthetic data') : null,
       r.origin && r.origin !== 'console' ? h('span', { class: 'badge' }, String(r.origin).replace('inbound:', 'from ')) : null,
       h('span', { class: 'meta' }, when(r.created_at)), h('span', { style: 'flex:1' }), retry, toggle),
-    h('div', { class: 'row', style: 'margin-top:6px' }, Object.entries(r.steps).map(([k, v]) => h('span', {}, k.replace('_', ' ') + ' ', badge(v)))),
+    rail(r.steps),
     r.status === 'awaiting_approval' ? h('div', { class: 'meta', style: 'margin-top:6px' }, 'Waiting for a decision in the Approvals tab.') : null,
     r.error ? h('div', { class: 'err' }, r.error) : null, detail);
 }
