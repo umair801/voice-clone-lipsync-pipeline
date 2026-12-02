@@ -2,7 +2,7 @@
 
 Voice-clone + lipsync content automation. Takes a creator's own recorded
 read, corrects its delivery through a voice-clone conversion, and fuses
-the corrected audio onto real reference video footage of the speaker —
+the corrected audio onto real reference video footage of the speaker,
 producing a finished, lip-synced clip with no manual editing between
 steps.
 
@@ -20,11 +20,11 @@ raw audio read  ──┐
 reference video ──┘
 ```
 
-1. **Voice conversion** — the creator's own raw recorded read is run
+1. **Voice conversion**: the creator's own raw recorded read is run
    through a speech-to-speech voice-clone conversion (same words, same
    delivery, corrected voice characteristics). This is speech-to-speech,
-   not text-to-speech — it starts from the creator's real performance.
-2. **Trim lead-in** — any quiet, non-speech audio at the very start of
+   not text-to-speech. It starts from the creator's real performance.
+2. **Trim lead-in**: any quiet, non-speech audio at the very start of
    the converted track (room tone, breath, near-silence) is detected and
    cut before the audio reaches the lipsync stage. This closes a real
    failure mode found during testing: the lipsync provider rendered
@@ -32,28 +32,28 @@ reference video ──┘
    producing a visible mouth/audio mismatch in the first ~1-2 seconds of
    a clip. See Known Constraints below for what this does and doesn't
    guarantee.
-3. **Video normalization** — the reference video is re-encoded so any
+3. **Video normalization**: the reference video is re-encoded so any
    rotation metadata is baked into the actual pixels before it reaches the
    lipsync stage. This closes a real, non-obvious failure mode found
    during testing: a video's rotation tag was sometimes misread by the
    lipsync provider, producing a correctly-processed but sideways output.
    Normalizing removes the ambiguity up front rather than hoping it's
    read correctly.
-4. **Lipsync** — the corrected audio is fused onto the normalized
+4. **Lipsync**: the corrected audio is fused onto the normalized
    reference video via a commercial lipsync API.
-5. **QA check** — the finished output's duration is automatically
+5. **QA check**: the finished output's duration is automatically
    compared against the reference video's duration, and a sample of
-   frames is checked for a detectable face (catching a gross failure —
+   frames is checked for a detectable face (catching a gross failure:
    the provider returning a blank, corrupted, or wildly wrong clip). A
    failure on either check flags the job for manual review instead of
    silently shipping a bad result. Neither check judges lip-sync accuracy
-   or subtle visual quality — see Known Constraints below.
-6. **Delivery** — the finished clip and a full job record (what
+   or subtle visual quality. See Known Constraints below.
+6. **Delivery**: the finished clip and a full job record (what
    succeeded, what failed, at which stage, and why) are written to disk
    and available via the API.
 
-Every stage's failure is caught, logged, and attached to the job's status
-— a failed voice conversion, a lipsync provider rejection, or a QA flag
+Every stage's failure is caught, logged, and attached to the job's status:
+a failed voice conversion, a lipsync provider rejection, or a QA flag
 all produce a specific, inspectable reason rather than a silent bad
 output or a generic error.
 
@@ -175,11 +175,197 @@ network path.
 ### Automatically, via a watched folder
 
 Drop a matching pair of files into the folder set by `INCOMING_DIR` (e.g.
-`incoming/myjob_audio.mp3` and `incoming/myjob_video.mp4` — the shared
+`incoming/myjob_audio.mp3` and `incoming/myjob_video.mp4`; the shared
 name before `_audio`/`_video` is what pairs them). A background poller
 picks up the pair, submits it as a job automatically, and moves the
 source files into `incoming/processed/` once picked up. No manual
 submission step needed for a recurring/scheduled content pipeline.
+
+## Long-form video, briefs, forecasting and the operations hub
+
+Beyond the single-clip pipeline, the project includes an operations layer for
+longer videos and the work around them. Everything below sits behind a
+human approval step: nothing counts as delivered until a person approves it.
+
+### Long-form video
+
+A read longer than one lipsync generation allows is split at silences (never
+mid-word), each segment goes through the single-clip pipeline, and the results
+are stitched. Two extra checks run on the stitched clip:
+
+- **Cross-segment consistency**: resolution, frame rate, audio sample rate and
+  loudness are compared across the raw segments before stitching, so a bad
+  mismatch is reported, not hidden by the fix. It does not measure colour
+  drift, lighting changes or whether the person looks the same.
+- **Brief alignment**: the finished clip is transcribed and compared with the
+  brief's script. It reports word error rate, script coverage, missing
+  required phrases and banned phrases heard. It does not judge tone, delivery
+  or lip-sync accuracy.
+
+A failed segment stops the job at once, so later paid generations are not
+submitted. A check that could not run (for example no transcription key) is
+reported as skipped, never as passed.
+
+### Creative brief agent
+
+Market research notes and public URLs go in; a structured creative brief comes
+out (title, audience, key message, script, call to action, sources). The agent
+refuses to write a brief without evidence, requires every cited source to be
+one of the provided evidence items, checks the script length against the
+target runtime, and enforces required and banned phrases in code, not only in
+the prompt. A reviewer's rejections and comments are stored and fed back as
+lessons for later briefs. The result is never auto-approved.
+
+#### Web research and script voice
+
+- **Web research** (optional per brief, `web_research: true`): the agent runs
+  Claude's server-side web search, keeps only findings a cited page supports
+  (page URL and excerpt are stored as evidence), and records the queries it
+  chose. Searches are capped per run (`max_web_searches`, 1 to 8), counted
+  from the API's own usage report, and priced only if
+  `WEB_SEARCH_PRICE_PER_1000_USD` is set. Web search must be enabled for the
+  organisation in the Anthropic Console. A brief built on one run of web
+  search is one run's evidence, not market research; the approval gate is
+  where a person checks it.
+- **Script voice** (`script_voice=true` on `POST /hub/runs/video`): after the
+  brief is approved, its script is read aloud with ElevenLabs text to speech
+  (`SCRIPT_READ_VOICE_ID`, falling back to `ELEVENLABS_TARGET_VOICE_ID`) and
+  that audio feeds the same long-form pipeline. It is a synthetic read, not a
+  person's performance, and is labelled that way in the run. Nothing is read
+  aloud or sent to lipsync before approval. The recorded-read path (voice
+  conversion of the creator's own read) is unchanged and remains the
+  higher-quality option.
+
+### Forecasting, inventory and receivables
+
+Pure numpy, no black-box service. Demand series are forecast with several
+classical models, selected on one window and judged on a later held-out
+window against a naive baseline (WAPE and bias, no look-ahead, with an
+embargo between the two windows).
+
+- A claim such as "cut WAPE by X% versus naive" is made only when the
+  held-out result supports it. Otherwise the report says the model is no
+  better than naive. Intermittent demand is flagged with no claim, and no
+  intermittent-demand method (for example Croston) is implemented.
+- Prediction intervals are scored on the held-out window. If coverage falls
+  clearly short of target, the shipped intervals are widened by the smallest
+  factor that reaches it. The raw coverage is always reported next to the
+  widened one, and the widened figure is labelled as tuned on the same
+  origins, so it is not an independent check.
+- Inventory: safety stock from the forecast error over the lead time,
+  reorder point and order quantity (EOQ), for SKUs you give stock levels for.
+- Receivables: aging, DSO, a late-payment risk model scored against a base
+  rate on a time split, and a weekly cash projection with a collections-slip
+  stress scenario.
+
+The built-in sample data is **synthetic** and labelled as such everywhere
+(CSV marker, report field, console badge). On it, the seasonal series' best
+model cut WAPE by 37.5% versus naive on held-out origins, while the random
+walk series correctly received no claim. That shows the method behaves
+honestly. It is not a result for any real business.
+
+CSV formats are validated row by row, with errors that name the row.
+
+### Supervisor, approvals and connectors
+
+A LangGraph supervisor coordinates the brief agent, long-form video and
+forecasting. Routing is a fixed plan, not a model call, so every run is
+auditable and spend is predictable.
+
+- Every output creates an approval item and the run stops. A video is never
+  generated from a brief nobody approved.
+- Resuming a run never repeats finished steps, so it cannot trigger a second
+  paid generation. A failed step is retried only when a person asks.
+- Runs, approvals, metrics and connectors persist to files. After a restart,
+  a run that was mid-step is marked failed and can be retried on purpose.
+- Webhook connectors send approved work to the client's tools. Anything that
+  accepts a webhook works (n8n, Make, Zapier, Slack incoming webhooks, a CRM
+  automation, your own service). Bodies are HMAC-SHA256 signed
+  (`X-Hub-Signature-256`), URLs must be HTTPS and resolve to public addresses
+  (checked when added and again when sending), redirects are not followed,
+  network errors, 5xx and 429 are retried, and every delivery is logged.
+  Native CRM or accounting integrations are not built in; they are done per
+  client, typically as an n8n flow listening on a connector.
+
+#### Inbound webhooks and approval alerts
+
+Another app can start a brief run: create a source in the console (Setup tab)
+or with `POST /hub/inbound-sources`, which returns a secret once. Then send
+JSON brief fields to `POST /hub/inbound/{source}` signed with
+`X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body>` (the same scheme
+the outgoing connectors use). Unknown source, disabled source and bad
+signature all get the same 401. Bodies are capped at 64 KB, each source has an
+hourly cap, and a repeated request (same `Idempotency-Key` header, or same
+body) within 24 hours returns the original run instead of starting a second
+one. The run waits at the approval gate like any other, and an
+`approval.requested` event goes to the connectors, so the team is told when
+something needs a decision. No payloads are stored in the event log.
+
+```bash
+BODY='{"goal":"Launch brief for the spring range","research_notes":"..."}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //')
+curl -X POST "$HOST/hub/inbound/crm-leads" -H "Content-Type: application/json" \
+  -H "X-Hub-Signature-256: sha256=$SIG" -d "$BODY"
+```
+
+### ROI, measured and assumed kept apart
+
+The ROI view is computed from recorded runs: run counts, completion and
+approval rates, durations, quality results, model tokens (as reported by the
+API) and lipsync generations. Two things are deliberately not invented:
+
+- **Cost** appears only where a price is configured and the quantity was
+  measured (model tokens, web searches, lipsync generations). Voice
+  conversion, script-to-speech characters and transcription are counted or
+  left out, and the view says which.
+- **Time saved** is computed only from baselines you enter ("minutes to do
+  this by hand", "minutes to review it") and is labelled an operator
+  assumption.
+
+Runs on synthetic data are excluded by default.
+
+### Operations console
+
+Open `/console.html` on the running server. Tabs: Briefs, Long-form video,
+Forecasting, Approvals, ROI and Setup (connectors, inbound sources, delivery
+log, which keys are configured). Each run has an agent trace showing which
+step ran, its status, time and error. Enter the same value as `PIPELINE_API_KEY`; it is kept for
+the browser tab only. The public demo at `/` is separate and unchanged.
+
+### Hub API
+
+All routes need the `X-API-Key` header. If `PIPELINE_API_KEY` is unset the hub
+answers 503, because these routes spend model and lipsync credits
+(`HUB_ALLOW_OPEN_ACCESS=true` opens it for local development only).
+Interactive docs are at `/docs`.
+
+| Route | Purpose |
+|---|---|
+| `GET /hub/status` | which keys are configured, counts (no secrets) |
+| `POST /hub/runs/brief` | draft a creative brief |
+| `POST /hub/runs/video` | long-form video (multipart): a recorded read, or `script_voice` to read an approved brief aloud |
+| `POST /hub/runs/forecast` | forecast, inventory, receivables (CSV upload or sample) |
+| `GET /hub/runs`, `GET /hub/runs/{id}` | run list and detail |
+| `POST /hub/runs/{id}/retry` | retry one failed step |
+| `GET /hub/runs/{id}/output` | the finished video, for review |
+| `GET /hub/approvals`, `POST /hub/approvals/{id}/decision` | the review queue |
+| `GET/POST/DELETE /hub/inbound-sources`, `GET /hub/inbound-events` | manage webhook sources that may start briefs |
+| `POST /hub/inbound/{source}` | inbound webhook (signed with the source secret, not `X-API-Key`) |
+| `GET/POST/DELETE /hub/connectors`, `POST /hub/connectors/{name}/test`, `GET /hub/deliveries` | webhook connectors |
+| `GET /hub/roi`, `GET/PUT /hub/roi/baselines` | ROI summary and baselines |
+| `GET /hub/feedback` | stored reviewer lessons |
+
+### Running with Docker
+
+```bash
+cp .env.example .env      # fill in keys, set PIPELINE_API_KEY
+docker compose up --build
+```
+
+The image (`deploy/Dockerfile`) installs ffmpeg, runs as a non-root user and
+keeps all writable data under `/data` (mounted as a volume). Run a single
+replica with a single worker: runs, approvals and metrics are stored in files
+with in-process locks.
 
 ## Known constraints (read before promising a client anything)
 
@@ -187,7 +373,7 @@ submission step needed for a recurring/scheduled content pipeline.
   Front-facing, well-lit, minimal head movement performs best. This
   pipeline was explicitly tested against a deliberately compromised
   clip (off-angle, busier background) and did *not* clearly show worse
-  results than the clean baseline in that one test — that is one data
+  results than the clean baseline in that one test; that is one data
   point, not a guarantee. Don't promise universal reliability from a
   single test; budget for review and, if needed, a reshoot on
   difficult footage.
@@ -196,13 +382,13 @@ submission step needed for a recurring/scheduled content pipeline.
   subtle sync or blending issue. This was found for real during testing:
   the budget lipsync model (`lipsync-2`) produced a small, intermittent
   mouth/jaw-boundary artifact on one clip, confirmed by comparing the
-  output against the source footage at the same timestamp — not visible
+  output against the source footage at the same timestamp; not visible
   in a single still frame, only on close inspection. Re-running the same
   clip on the higher-quality model (`lipsync-2-pro`) resolved it, and
   that was confirmed on a second, different clip. Use `lipsync-2` for
   iteration and `lipsync-2-pro` for anything a client will watch closely.
   The automated QA checks (duration match, face-presence sampling) do not
-  catch this class of artifact — they catch gross failures, not subtle
+  catch this class of artifact; they catch gross failures, not subtle
   blending issues. A human should review the output before it ships to a
   client or goes live, especially for the first several runs against new
   footage.
@@ -223,7 +409,7 @@ submission step needed for a recurring/scheduled content pipeline.
   re-generated clip is still the final human confirmation step, same as
   every other clip this pipeline produces. One documented limitation:
   the detector only trims a
-  single contiguous quiet block — a brief loud blip (a click, an early
+  single contiguous quiet block, so a brief loud blip (a click, an early
   breath spike) inside what should be the lead-in would stop detection
   early and leave some residual quiet audio untrimmed. Not observed in
   this project's actual audio so far, but worth knowing before assuming
@@ -236,7 +422,7 @@ submission step needed for a recurring/scheduled content pipeline.
   matches the words requires a person watching the clip with sound.
 - **Multiple takes are normal.** First-pass perfection isn't realistic;
   budget 2-3 iteration passes per clip as a fair standard.
-- **Job storage is in-memory only in this version** — job status/results
+- **Job storage is in-memory only in this version**: job status/results
   are lost on server restart. This is a documented, intentional scope
   choice for the current build, not an oversight; swapping in a
   persistent store (e.g. Supabase/Postgres) is a contained change behind
@@ -274,19 +460,45 @@ submission step needed for a recurring/scheduled content pipeline.
   goes live**, not `localhost` - Stripe redirects the browser there
   after Checkout, and Checkout Session ids should not be exchanged over
   an unencrypted connection.
+- **Operations hub limits.**
+  - Single process only. The one-executor-per-run guarantee and the file
+    stores assume one server process. Do not run multiple workers or replicas
+    without moving the stores to a database.
+  - Webhook connector secrets are stored in plain text in `HUB_DATA_DIR`
+    (`connectors.json`, owner-only permissions). Treat that volume as secret
+    and keep it out of git (`hub_data/` is already ignored).
+  - Uploaded media and outputs under `HUB_DATA_DIR/files` are not deleted
+    automatically. Clear them on your own schedule.
+  - Set `LONGFORM_MAX_SEGMENT_SECONDS` to your actual lipsync plan limit. The
+    default is a conservative placeholder.
+  - Each long-form segment is a paid lipsync generation. If a later segment
+    fails, the earlier ones were still spent.
+  - The brief agent and the alignment check use external model and
+    transcription APIs. They are covered by automated tests with fake
+    clients; a live run needs `ANTHROPIC_API_KEY` and `GROQ_API_KEY`.
+  - Forecasting claims come from backtests on labelled data. Demand history
+    shorter than about two years gets no yearly seasonality. Intermittent
+    series get no claim. Safety stock uses the raw backtest error spread, not
+    the widened prediction intervals.
+  - Cost covers priced, measured lines only, and time saved is an operator
+    assumption (see the ROI section).
 
 ## Project layout
 
 ```
 agents/
   orchestrator.py        # LangGraph pipeline: state graph + node functions
+  longform.py            # long-form graph: split, process, stitch, check
   tools/
     elevenlabs_voice_changer.py   # speech-to-speech voice conversion client
     sync_labs_lipsync.py          # lipsync API client
     video_normalize.py            # rotation-baking video normalization
     qa_checks.py                  # automated duration + face-presence QA
+    consistency_checks.py         # cross-segment resolution/fps/loudness checks
+    brief_alignment.py            # transcript vs brief: WER, phrases
 api/
   routes.py               # POST /jobs, GET /jobs/{id}, GET /jobs/{id}/output, GET /health
+  hub.py                   # /hub routes: runs, approvals, connectors, ROI
   demo.py                  # POST /demo/jobs (invite-code gated), admin code endpoints
   scheduler.py             # watched-folder auto-submit trigger
   schemas.py                # request/response models
@@ -298,8 +510,18 @@ core/
   access_store.py                # in-memory invite-code store (demo frontend)
   payment_store.py                # single-use redemption tracking for paid sessions
   payments.py                      # Stripe REST API client (Checkout, webhook verify)
+hub/
+  brief_agent.py             # research -> structured creative brief (LangGraph)
+  supervisor.py              # supervisor graph, run store, approval gates
+  approvals.py, metrics.py   # review queue, ROI from recorded runs
+  connectors.py              # signed, retried webhook delivery
+  forecast_job.py            # one forecasting job (pure function)
+  forecasting/               # models, backtest, intervals, inventory, finance
+  llm.py, research.py        # Claude client with usage metering, safe URL fetch
 frontend/
   index.html                 # single-page public demo UI, served at "/"
+  console.html, .js, .css    # operations console, served at /console.html
+deploy/Dockerfile            # container image (see docker-compose.yml)
 main.py                        # FastAPI app entrypoint
 tests/
   test_orchestrator_mocked.py     # pipeline tests (real ffmpeg/ffprobe,
@@ -310,13 +532,22 @@ tests/
   test_demo_api.py                   # demo submit + admin code endpoint tests
   test_payments.py                    # payment-store redemption + webhook sig tests
   test_demo_payment_api.py             # checkout + payment-gated submit endpoint tests
+  test_longform.py, test_consistency_checks.py, test_brief_alignment.py
+  test_hub_*.py                        # brief agent, forecasting, supervisor,
+                                         # approvals, connectors, ROI, hub API
+  ui_smoke/                            # optional console smoke test (Node)
 ```
 
 ## Testing
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest tests/ -q
 ```
+
+The full suite takes a few minutes because it runs real ffmpeg work. To run
+only the fast hub tests: `python -m pytest tests/test_hub_*.py -q`.
+`tests/ui_smoke/` holds an optional browser-level check of the console (see
+its README).
 
 The orchestrator tests exercise the real video-normalization and QA logic
 against real files; only the external voice-clone and lipsync API calls

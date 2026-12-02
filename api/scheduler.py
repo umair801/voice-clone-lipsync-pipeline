@@ -11,9 +11,9 @@ submitted as a job and moved into a "processed" subfolder (never deleted -
 matches this project's practice of not running destructive operations
 without being asked, and leaves an audit trail of what's already run).
 
-Reuses the exact same _run_job function the API endpoint calls, not a
-second implementation of "how a job runs" - api/routes.py owns that
-function since it's the primary entry point; the scheduler just calls it.
+Reuses the exact same run_job function the API endpoint calls, not a
+second implementation of "how a job runs" - core/job_runner.py owns that
+function; the scheduler just calls it.
 
 Note: poll_incoming_folder blocks for the full duration of any pipeline
 run it kicks off (voice conversion + lipsync can take minutes). APScheduler's
@@ -56,10 +56,8 @@ def _find_pending_pairs(incoming_dir: Path) -> list[tuple[str, Path, Path]]:
 
 
 def poll_incoming_folder() -> None:
-    # Imported here, not at module load, to avoid a circular import with
-    # api.routes (both need _run_job; routes owns it since it's the
-    # primary entry point, this module just reuses it).
-    from api.routes import _run_job
+    # Imported inside the function so tests can patch core.job_runner.run_job.
+    from core.job_runner import run_job
 
     incoming_dir = Path(settings.incoming_dir)
     incoming_dir.mkdir(parents=True, exist_ok=True)
@@ -74,7 +72,7 @@ def poll_incoming_folder() -> None:
         job = job_store.create()
         logger.info("Scheduler found pending pair %r -> job %s", name, job.job_id)
         try:
-            _run_job(job.job_id, str(audio_path), str(video_path))
+            run_job(job.job_id, str(audio_path), str(video_path))
         finally:
             # Move source files out of the watch folder regardless of
             # outcome, so a failed job doesn't get resubmitted forever on

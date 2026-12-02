@@ -92,6 +92,26 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-sonnet-5-5"
 
+    # Operations hub (brief agent feedback memory, approvals, metrics)
+    hub_data_dir: str = "hub_data"
+    # Webhook connectors must be public https by default (SSRF guard). Set
+    # true only for local development against a localhost receiver.
+    # The hub endpoints spend money (model and lipsync calls) and expose
+    # outputs, so they refuse all requests unless PIPELINE_API_KEY is set.
+    # Set this true only for local development without a key.
+    hub_allow_open_access: bool = False
+    hub_allow_private_webhooks: bool = False
+    hub_webhook_timeout_seconds: float = 10.0
+    # Price inputs for the ROI cost lines. None means the cost is reported as
+    # "not configured", never estimated. Take real prices from your own plans.
+    llm_price_input_per_mtok_usd: float | None = None
+    llm_price_output_per_mtok_usd: float | None = None
+    lipsync_price_per_generation_usd: float | None = None
+    web_search_price_per_1000_usd: float | None = None
+    # Voice for the script-to-speech read in the brief-to-video path. Empty means
+    # the target voice. A synthetic read is not a human performance.
+    script_read_voice_id: str | None = None
+
     # Reject an upload once its body exceeds this many bytes, checked
     # while streaming to disk (not just Content-Length, which a client
     # can lie about). 100MB covers real short-form video/audio with

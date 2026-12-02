@@ -59,6 +59,8 @@ def client(tmp_path, monkeypatch):
 def sample_files():
     repo_root = Path(__file__).resolve().parent.parent
     audio = repo_root / "test_read.mp3"
+    if not audio.exists():
+        audio = repo_root / "audio_samples" / "input" / "test_read.mp3"
     video = repo_root / "video_samples" / "input" / "clip1_fixed.mp4"
     assert audio.exists() and video.exists(), "missing fixtures for API hardening tests"
     return audio, video

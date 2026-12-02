@@ -57,3 +57,14 @@ Day1_Status_and_Day2-3_Handoff.md
 # Day 4 - generated at runtime, never commit
 job_outputs/
 incoming/
+
+# Operations hub runtime data: runs, uploads, approvals, metrics and webhook
+# connector secrets. Never commit.
+hub_data/
+
+# Node tooling for the optional console smoke test
+node_modules/
+
+# Personal footage: keep out of the public repo (tests build their own stand-ins)
+video_samples/*.mp4
+test_read.mp3

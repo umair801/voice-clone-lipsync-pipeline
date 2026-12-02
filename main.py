@@ -18,6 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from api.demo import router as demo_router
+from api.hub import inbound_router as hub_inbound_router
+from api.hub import router as hub_router
 from api.routes import router
 from api.scheduler import start_scheduler
 from core.logging import get_logger
@@ -49,12 +51,14 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 
 app.include_router(router)
 app.include_router(demo_router)
+app.include_router(hub_router)
+app.include_router(hub_inbound_router)
 
 # Public demo frontend (Phase 1) - served from the same origin as the
 # API, so no CORS configuration is needed for it specifically. html=True
